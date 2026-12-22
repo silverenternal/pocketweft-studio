@@ -12,6 +12,14 @@ def ordered($done):
   end;
 . as $plan
 | ensure(.architecture.backend.language == "Rust"; "后端语言应为 Rust")
+| ensure(.architecture.harness.cycle | type == "array" and length > 0 and all(.[]; present); "缺少任务执行流程")
+| ensure(.evaluation.levels | type == "array" and unique_ids and
+    ((["L0","L1","L2","L3","L4"] - map(.id)) == []) and
+    all(.[]; all([.id,.name,.definition][]; present)); "评测层级缺失、重复或未定义")
+| ensure(.evaluation.cases | type == "array" and unique_ids and
+    ((["single","continue","compare","recover","handoff"] - map(.id)) == []) and
+    all(.[]; all([.id,.goal,.check][]; present)); "评测样例缺失、重复或缺少验收条件")
+| ensure(.evaluation.protocol | type == "array" and length > 0 and all(.[]; present); "缺少对照方案")
 | ensure(.milestones | type == "array" and length > 0 and unique_ids; "里程碑为空或编号重复")
 | ensure(.tasks | type == "array" and length > 0 and unique_ids; "任务为空或编号重复")
 | [.milestones[].id] as $versions
