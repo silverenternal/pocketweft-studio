@@ -1,0 +1,726 @@
+{
+  "format_version": "1.0",
+  "project": "PocketWeft Studio",
+  "language": "zh-CN",
+  "type": "development_roadmap",
+  "created": "2026-12-23",
+  "purpose": "在一个三维工作台中查看候选从哪来、结构和姿势如何变化、最终怎样评分，并从选中的状态发起可追溯的新实验。",
+  "scope": {
+    "deployment": "首版面向单机单用户研究环境。服务默认仅监听回环地址。浏览器、计算进程和存储之间使用显式接口。",
+    "publication": "公开仓库只保存设计、开发计划和规划校验工具。模型、真实结构、权重、实验归档及部署凭据由运行方另行提供。",
+    "estimates": "各里程碑沿用最初的原型开发工时估算，按现有运行环境和适配接口可复用计算。验收以交付证据为准。加固、兼容性修复和模型接入等待时间另计。",
+    "non_goals": [
+      "首版不引入 Kubernetes、分布式队列或微服务拆分。",
+      "不重写已有模型的训练或数值计算内核。",
+      "评分属于计算结果，不表示实验活性、亲和力或临床结论。"
+    ]
+  },
+  "design": {
+    "principle": "让分子占据视觉中心。视图随选择更新，低频操作按需展开。",
+    "style": {
+      "canvas": "#FFFFFF",
+      "secondary": "#F5F8F8",
+      "text": "#192E30",
+      "accent": "#007969",
+      "initial": "#C58036",
+      "font": "Inter、Noto Sans SC、系统无衬线后备",
+      "rules": [
+        "浅灰蓝半透明蛋白，球棍配体，新增结构青绿高亮，初始或被替换结构琥珀色半透明叠加。",
+        "元素颜色、选择轮廓和编辑标记分层，配文字图例。尽量减少卡片、阴影、渐变和常驻按钮。",
+        "平滑切换视角并支持减少动态效果。中间结构只显示已保存的帧。"
+      ]
+    },
+    "layout": [
+      "顶栏保留项目名、实验路径、运行模式与新建实验入口。",
+      "桌面主区约 75% 为三维视图，右侧约 25% 为上下文检查器，底部为设计轨迹。",
+      "窄屏先显示结构和轨迹，再显示可展开的候选与记录。保留当前选择与视角。"
+    ],
+    "workflow": [
+      "选择已有实验或新建草稿",
+      "查看或运行",
+      "检查候选与姿势",
+      "回看轨迹并比较差异",
+      "导出或以某个状态为起点继续设计"
+    ]
+  },
+  "architecture": {
+    "frontend": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "Radix UI",
+      "Mol*",
+      "Zustand 管理选择与相机状态",
+      "TanStack Query 管理服务端数据和缓存"
+    ],
+    "backend": {
+      "language": "Rust",
+      "organization": "Cargo workspace。一个 API 进程与独立 Rust 工作进程共享领域类型和持久化模块。",
+      "components": [
+        "Axum + Tokio 提供 HTTP、SSE 和异步 I/O",
+        "Serde + 领域校验处理请求、错误和版本化事件",
+        "SQLx + SQLite WAL 管理元数据、持久队列、租约和事件",
+        "本地文件系统按内容摘要保存结构、日志、结果和回执",
+        "Rust 工作进程分别管理 GPU 与 CPU 作业，控制并发、取消、资源回收和归档"
+      ]
+    },
+    "boundary": "后端服务、调度、适配器和进程监管均使用 Rust。已有 PyTorch / ROCm 推理环境与 RDKit 绘图工具作为可选的本机外部程序。通过版本化 JSON、JSON Lines 与文件交换信息，禁止浏览器直接传入命令或路径。前端无需识别研究脚本的目录结构。",
+    "evolution": "先在单机验证单写入队列与归档一致性。并发压力出现后再评估 PostgreSQL 和独立对象存储，保持 API 与领域标识稳定。",
+    "modes": {
+      "archive": "只读浏览历史记录，不启动计算。",
+      "replay": "复用指定归档状态进行轨迹回放或限定阶段复算，标出复用边界、重新计算的步骤和新旧结果。",
+      "live": "从用户提供的输入执行适配器声明的完整路径。依赖封存上游候选的运行标记为 replay。"
+    },
+    "adapter": {
+      "operations": [
+        "capabilities",
+        "validate",
+        "run",
+        "cancel",
+        "collect"
+      ],
+      "targets": [
+        "P49",
+        "W31",
+        "W78",
+        "W80/full",
+        "未来版本"
+      ],
+      "policy": "均为计划兼容的版本标识。每个安装实例按实际自检结果声明支持的模式、起点类型、参数范围与限制，默认关闭未验证能力。",
+      "capabilities": {
+        "generation": "新建生成任务",
+        "trajectory": "查看已记录的轨迹",
+        "graph_edits": "显示结构编辑差异",
+        "pose_history": "切换姿势历史",
+        "candidate_pool": "浏览内部候选池",
+        "continuation": "从已验证的起点续写",
+        "redocking": "对照原生与重对接结果"
+      }
+    },
+    "records": {
+      "Experiment": "设计目的、输入引用、草稿与运行集合。",
+      "Run": "冻结配置、版本、权重摘要、输入摘要、环境、随机种子、预算、模式及上游引用。",
+      "Parent": "按指定标准化规则和版本得到的母体标识，保留原始分子图。",
+      "Candidate": "某次生成或编辑产生的具体结构、所属母体、来源、上游候选和编辑记录。",
+      "Pose": "某候选在特定坐标系和阶段的一份三维结构，带原子映射与结构摘要。",
+      "Nomination": "某个评估名额对候选和姿势的选择。失败或空缺保留名额。",
+      "Assessment": "具体评估器、版本、输入姿势、输出姿势、原始分数、单位与失败原因。",
+      "Event": "一次运行内严格递增的序号、时间、事件类型、负载版本、关联实体与文件引用。",
+      "Artifact": "按内容摘要索引的文件、媒体类型、大小、来源与校验状态。"
+    },
+    "metrics": {
+      "Q": "达到冻结筛选条件的名额数。",
+      "U": "全组所有合格母体的去重并集大小。",
+      "L": "合格的（口袋，母体）唯一对数。",
+      "H50": "合格名额中原生 PB 通过且原生 CNN ≥ 0.50 的不同母体数。缺少必要测量时展示缺失范围。",
+      "invariants": [
+        "H50 ≤ U ≤ L ≤ Q ≤ 已分配名额。",
+        "同口袋重复为 Q−L，跨口袋复用为 L−U。跨批合并必须重建并集。",
+        "原生、固定姿势和重对接结果分开。计算缺失时保留名额和原因，不把缺失显示成实测零分。",
+        "逐项展示最终评估预算、内部候选数、实际计算量、复用量与耗时，禁止将同名额解读为同算力。"
+      ]
+    },
+    "api": [
+      "GET /api/v1/models",
+      "GET /api/v1/experiments",
+      "GET /api/v1/runs/{id}",
+      "GET /api/v1/runs/{id}/candidates",
+      "GET /api/v1/candidates/{id}/poses",
+      "GET /api/v1/runs/{id}/events",
+      "GET /api/v1/artifacts/{id}",
+      "POST /api/v1/inputs",
+      "POST /api/v1/experiments",
+      "POST /api/v1/runs",
+      "POST /api/v1/runs/{id}/cancel",
+      "POST /api/v1/runs/{id}/branches",
+      "POST /api/v1/comparisons",
+      "POST /api/v1/exports"
+    ],
+    "lifecycle": {
+      "states": [
+        "queued",
+        "validating",
+        "running",
+        "collecting",
+        "completed",
+        "cancelling",
+        "cancelled",
+        "failed",
+        "interrupted"
+      ],
+      "recovery": "浏览器断开不取消任务。工作进程丢失先查租约与子进程，再标记 interrupted。仅在已验证检查点续跑，否则保留部分结果并创建独立重试记录。",
+      "progress": [
+        "加载模型",
+        "读取口袋",
+        "构建候选",
+        "图编辑与姿势演化",
+        "最终提名",
+        "评估",
+        "归档"
+      ]
+    }
+  },
+  "workflow": {
+    "teams": {
+      "UI": "前端与三维交互",
+      "API": "Rust 接口与持久化",
+      "Runtime": "Rust 调度与模型适配",
+      "QA": "测试、验收与文档"
+    },
+    "statuses": [
+      "todo",
+      "in_progress",
+      "blocked",
+      "done"
+    ],
+    "priorities": {
+      "P0": "主流程或正确性前提",
+      "P1": "完整体验和可靠性"
+    },
+    "rules": [
+      "按 depends_on 的依赖顺序领取任务。同一里程碑内无依赖的前后端工作可并行。",
+      "任务验收通过后将提交号和测试证据写入 evidence 才可标为 done。受阻时在 blocker 记录原因、已尝试的操作和下一步。",
+      "每版所有任务与 release_gate 均通过后才发布。公开记录只引用可分享的测试证据。"
+    ]
+  },
+  "milestones": [
+    {
+      "id": "v0.1",
+      "name": "实验浏览器",
+      "estimate": "1–2 天",
+      "goal": "仅凭本地归档，在一个页面上完成从实验到结构、轨迹与终评的核查。",
+      "release_gate": [
+        "无模型、无 GPU、无外网时可打开合成样例并刷新恢复选中项。",
+        "能够明确指出候选来源、真实帧、评分阶段、重复计数和缺失原因。"
+      ]
+    },
+    {
+      "id": "v0.2",
+      "name": "实时 Harness",
+      "estimate": "3–5 天",
+      "goal": "通过 Rust 任务系统安全执行并追踪真实运行，模型不可用时仍可独立浏览历史。",
+      "release_gate": [
+        "一个已授权且通过自检的适配器完成一项 Live 验收，提供输入到输出的证据。模拟任务和封存回放不能代替。",
+        "通过断线重连、进程终止、重复提交、取消和导出复核。"
+      ]
+    },
+    {
+      "id": "v0.3",
+      "name": "交互设计工作台",
+      "estimate": "1–2 周",
+      "goal": "从可复用的状态建立分支，审阅结构变化，跨实验与模型版本进行同口径比较。",
+      "release_gate": [
+        "至少一个支持续写的适配器完成从父状态到两个子运行的独立验证，父记录保持不变。",
+        "对相同与不同预算、缺测、跨批重复和不同评估版本均给出正确的比较边界。"
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "A01",
+      "milestone": "v0.1",
+      "title": "建立独立工程和本地开发入口",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [],
+      "deliverable": "apps/web、crates/{domain,api,store}、本地启动说明",
+      "scope": "建立前端和 Cargo workspace，区分静态网页、只读归档、可写状态目录。提供健康检查与不依赖模型的启动方式。 让前端与 API 同源，校验 Host 和 Origin。写操作校验会话防伪令牌。",
+      "acceptance": "在无推理环境的干净机器上启动，健康检查成功，网页可打开。默认监听地址只有本机可访问。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A02",
+      "milestone": "v0.1",
+      "title": "冻结领域对象和前后端契约",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A01"
+      ],
+      "deliverable": "Rust 领域类型、版本化 OpenAPI、TypeScript 类型与样例",
+      "scope": "落实 records 和只读 API。区分候选、母体、姿势、提名和评估，关联原始结构与归一化版本。统一分页、错误码、单位、缺失值和来源字段。",
+      "acceptance": "同母体多姿势、同姿势多评估、空名额样例均可序列化往返。接口变更造成前端类型漂移时检查失败。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A03",
+      "milestone": "v0.1",
+      "title": "建立合成样例与指标真值",
+      "owner": "QA",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A02"
+      ],
+      "deliverable": "合成结构、回执、轨迹与预期统计表",
+      "scope": "样例覆盖两个口袋、重复母体、不同姿势、原子和片段编辑、未交付、缺失帧。准备损坏结构、错配摘要和越界引用反例。",
+      "acceptance": "手工构造的 6 个名额中，口袋一为 A、A、B，口袋二为 A、C、空缺。五个非空名额合格，仅 A、C 满足 H50。预期 Q=5、L=4、U=3、H50=2。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A04",
+      "milestone": "v0.1",
+      "title": "实现只读归档适配器与索引",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A02",
+        "A03"
+      ],
+      "deliverable": "archive 适配器、导入清单、SQLite 迁移及索引命令",
+      "scope": "按显式映射导入本地结构、候选、回执与轨迹。路径限定在授权目录内，检查文件大小、摘要与引用。索引写入独立状态库。",
+      "acceptance": "同一档案导入两次无重复，原件摘要保持一致。缺帧可浏览，摘要不符或路径越界时拒绝对应资产并给出诊断。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A05",
+      "milestone": "v0.1",
+      "title": "实现只读 API 与统计复算",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A04"
+      ],
+      "deliverable": "实验、运行、候选、姿势、事件和文件读取接口，统计模块",
+      "scope": "按口袋、来源、阶段和母体过滤候选。按冻结规则重建 Q、U、L、H50 和重复量，标识缺失与不适用。文件接口用标识符定位。",
+      "acceptance": "A03 的数值全部匹配。打乱顺序、跨页和跨批读取不改变并集。无权限文件、未知标识及错误格式均给出可区分错误。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A06",
+      "milestone": "v0.1",
+      "title": "搭建极简自适应工作台",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A02"
+      ],
+      "deliverable": "顶栏、三维工作区、检查器、轨迹栏、实验选择器",
+      "scope": "应用 design 中的字体、色板和布局。将运行、候选、姿势、帧写入可恢复的视图状态。加载、无结果、损坏、离线和不支持分别提示。",
+      "acceptance": "在 1440×900、1024×768、390×844 下无横向溢出。刷新可恢复选择，键盘可切换焦点，状态不只靠颜色表达。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A07",
+      "milestone": "v0.1",
+      "title": "接入 Mol* 与结构查看控件",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A03",
+        "A06"
+      ],
+      "deliverable": "复用的三维视图、相机状态和拾取接口",
+      "scope": "读取 PDB、mmCIF、SDF，支持表面、Ribbon、原子表示、单独查看配体、旋转、缩放、复位、原子与残基拾取。保持蛋白与配体坐标系一致。",
+      "acceptance": "三类格式均可加载。连续切换 50 次只保留一个活动查看器，未丢失相机状态。坐标系未知时禁止静默叠加。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A08",
+      "milestone": "v0.1",
+      "title": "连接候选列表和上下文检查器",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A05",
+        "A07"
+      ],
+      "deliverable": "可筛选候选列表、二维结构、分子和残基详情",
+      "scope": "展示候选来源、母体、二维 RDKit SVG、性质、合法性、编辑历史与接触。选中残基定位相关接触，选中分子切回分子详情。二维图缺失时降级。 由 Rust 适配器按需调用本地 RDKit 绘图工具，按结构和绘图版本缓存，SVG 经净化后以图片显示。",
+      "acceptance": "点选任意候选同步更新三维结构与右栏。快速切换时旧请求不会覆盖新选择。展示 QED、PB、CNN、Vina 的对应阶段、来源和单位。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A09",
+      "milestone": "v0.1",
+      "title": "提供轨迹回看和编辑差异",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A08"
+      ],
+      "deliverable": "按阶段与真实帧定位的时间轴、变化图例",
+      "scope": "按可用性展示登记、图编辑、坐标演化、提名、重对接。支持拖动、键盘步进、起点叠加。展开原子身份、键、坐标、接触和分支淘汰记录。",
+      "acceptance": "缺帧显示空档，缺映射时只做整体比较。编辑步骤可追溯到真实事件，终评值始终带终评标签，不回填成中间帧评分。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A10",
+      "milestone": "v0.1",
+      "title": "同视角比较候选和姿势",
+      "owner": "UI",
+      "priority": "P1",
+      "status": "todo",
+      "depends_on": [
+        "A08"
+      ],
+      "deliverable": "双候选叠加与并排视图、原生与重对接切换",
+      "scope": "锁定相机，提供图例和结构显隐。检查受体、坐标系、姿势来源和原子映射。显示两侧的评价依据。",
+      "acceptance": "同一坐标系可切换 A/B，不能配准时回退并排并提示。切换姿势时评分和结构始终匹配。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "A11",
+      "milestone": "v0.1",
+      "title": "验收离线浏览闭环",
+      "owner": "QA",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A09",
+        "A10"
+      ],
+      "deliverable": "浏览器回归、Rust 集成测试、样例说明与版本验收记录",
+      "scope": "在无 GPU 环境导入合成档案，浏览候选、定位编辑、比较姿势、查看失败记录并刷新。记录页面错误和结构切换资源占用。",
+      "acceptance": "Rust 测试、前端类型检查与桌面和手机尺寸的浏览器回归均通过。按文档从空状态可复现 A03 统计。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B01",
+      "milestone": "v0.2",
+      "title": "定义 Rust 模型适配器与能力探测",
+      "owner": "Runtime",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A02",
+        "A04"
+      ],
+      "deliverable": "crates/adapters、ModelAdapter trait、能力注册表和模拟适配器",
+      "scope": "实现 capabilities、validate、run、cancel、collect。按运行模式和模型版本返回可用能力、参数限制、依赖和不可用原因。记录解析后的不可变版本。",
+      "acceptance": "仅有归档时只能看到 Archive。缺少上游生成能力时关闭 Live。模拟适配器覆盖成功、超时、损坏事件和取消。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B02",
+      "milestone": "v0.2",
+      "title": "实现输入管理与运行快照",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B01",
+        "A05"
+      ],
+      "deliverable": "上传、草稿、校验和创建运行接口，持久化快照",
+      "scope": "接收 PDB、mmCIF 及支持的起点结构，校验格式、大小和内容。服务端检查能力、种子、约束和名额并保存模型、配置、权重、输入与环境摘要。通过幂等键提交。",
+      "acceptance": "重复请求只创建一次运行。相同幂等键搭配不同参数返回冲突。篡改参数、跨目录输入和不支持的模式在排队前被拒绝。 拒绝非预期来源的写操作，日志不得记录令牌和输入文件的完整内容。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B03",
+      "milestone": "v0.2",
+      "title": "实现持久队列与状态机",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B02"
+      ],
+      "deliverable": "SQLite 队列表、事件表、事务领取与租约模块",
+      "scope": "实现 lifecycle 状态、合法迁移、心跳、租约、尝试编号与超时。运行状态与对应事件原子写入。记录排队、计算、评估与归档耗时。",
+      "acceptance": "两个工作进程并发争抢同一作业，仅一个成功领取。过期租约的旧进程无法提交结果，服务重启后能够读取全部历史。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B04",
+      "milestone": "v0.2",
+      "title": "实现 Rust CPU 与 GPU 工作进程",
+      "owner": "Runtime",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B01",
+        "B03"
+      ],
+      "deliverable": "crates/worker、资源配置、协议解析与进程监管",
+      "scope": "以受控可执行文件列表和参数数组启动本地推理或评估程序，不拼接 shell 命令。每次尝试独立目录，限制日志、运行时长、并发和设备占用，默认每块 GPU 一个计算任务。",
+      "acceptance": "模拟 CPU 和 GPU 工作可并行，同一 GPU 不超配。错误行、子进程异常和超时可定位，结束后释放资源。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B05",
+      "milestone": "v0.2",
+      "title": "实现可恢复的 SSE 事件流",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B03"
+      ],
+      "deliverable": "事件写入、快照、SSE 重连与分页回查接口",
+      "scope": "按运行记录递增序号和事件版本。支持 Last-Event-ID、心跳、断线补读和慢客户端。大结构只发文件引用，提供只读状态查询兜底。",
+      "acceptance": "断连期间新增事件可补齐。重复传输不会重复显示，历史裁剪后能通过快照恢复。浏览器关闭不终止任务。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B06",
+      "milestone": "v0.2",
+      "title": "处理取消、崩溃与重试",
+      "owner": "Runtime",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B04",
+        "B05"
+      ],
+      "deliverable": "取消接口、恢复器、部分结果清单",
+      "scope": "排队和运行中均允许取消。先通知退出，超时再清理进程组。重启核查租约、孤儿进程和输出。保留已完成候选、已消耗名额和原尝试记录。",
+      "acceptance": "分别在排队、运行、归档时终止进程并复查。无僵尸任务和重复提交。无有效检查点时只能显式另建尝试，历史分母不变。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B07",
+      "milestone": "v0.2",
+      "title": "实现新建实验与能力驱动的表单",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A06",
+        "B02"
+      ],
+      "deliverable": "新建实验面板、草稿、输入预览、参数检查",
+      "scope": "支持拖放口袋、选择从头设计或从已有分子继续、模型版本、每口袋终评名额。高级区折叠种子和模型支持的尺寸与偏好。提交前摘要区分内部预算与最终名额。",
+      "acceptance": "更换版本刷新可用模式和限制。固定名额不可随意编辑。不可用能力显示原因，确认提交后看到唯一运行编号。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B08",
+      "milestone": "v0.2",
+      "title": "实现实时进度和页面恢复",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A09",
+        "B05",
+        "B07"
+      ],
+      "deliverable": "运行进度、事件订阅、重连、取消和失败详情",
+      "scope": "展示真实阶段与可用中间结构，切换候选时沿用当前视角。支持断线提示、重新打开运行、取消确认和查看部分结果。三种模式常驻可见。",
+      "acceptance": "模拟任务中途关闭浏览器，再打开恢复进度。事件乱序不造成阶段回退。只有阶段回执时不显示虚构进度百分比或结构。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B09",
+      "milestone": "v0.2",
+      "title": "接入真实版本并验证回放边界",
+      "owner": "Runtime",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B04",
+        "B06",
+        "A11"
+      ],
+      "deliverable": "版本适配矩阵、回放清单、首个实时适配器及本地验收记录",
+      "scope": "逐项登记 P49、W31、W78 和 W80/full 的输入、制品与可复用边界。优先验证归档回放，再为可独立运行的版本接入真实推理。隔离生成输入和事后评估文件。",
+      "acceptance": "回放明确标记上游复用范围。至少一个本地授权版本由原始输入生成可追溯结果，并和原入口对照。未安装版本不得标为已接通。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B10",
+      "milestone": "v0.2",
+      "title": "提交不可变结果并导出",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A05",
+        "B04",
+        "A08"
+      ],
+      "deliverable": "原子归档、结果清单、SDF / CSV / JSON 导出与校验",
+      "scope": "校验文件、候选、姿势与评估回执关联后再提交。将失败、缺失、复用和成本独立记录。导出只包含用户选择的结构、表格与必要来源信息。 在候选检查器和运行页提供导出入口，明确单个结构、选中集合与完整清单的范围。",
+      "acceptance": "导出再导入复算指标一致。写入中断不产生成功状态。默认不含权重、凭据、机器路径或无关输入。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "B11",
+      "milestone": "v0.2",
+      "title": "完成端到端实时验收",
+      "owner": "QA",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B08",
+        "B09",
+        "B10"
+      ],
+      "deliverable": "单机运行手册、故障注入测试、版本能力报告",
+      "scope": "覆盖提交、事件、生成、评估、取消、恢复和导出。模拟适配器用于持续集成，真实适配器在已配置设备上单独验收。",
+      "acceptance": "同一组故障测试可重复执行。提供至少一个真实 Live 的脱敏验收结论，公开测试环境无需访问私有资产。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C01",
+      "milestone": "v0.3",
+      "title": "实现不可变分支谱系",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "B02",
+        "B10"
+      ],
+      "deliverable": "分支数据结构、来源索引和分支 API",
+      "scope": "记录父运行、候选、姿势、事件序号、起点摘要与配置差异。分支创建新草稿，保留父级配置和运行回执。",
+      "acceptance": "从同一节点创建两个独立分支，父记录摘要不变。禁止环、越权引用、失效事件和跨候选误配姿势。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C02",
+      "milestone": "v0.3",
+      "title": "验证受控起点续写",
+      "owner": "Runtime",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "C01",
+        "B09"
+      ],
+      "deliverable": "可续写状态声明、交接验证器与续写回执",
+      "scope": "区分仅供展示的结构和可恢复状态。检查坐标系、原子映射、立体信息、输入和版本一致性，按适配器声明决定能否交接。",
+      "acceptance": "可续写实例在约定边界恢复并留下起点校验记录。缺少状态、版本不兼容或仅有截图时关闭续写并允许查看或导出。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C03",
+      "milestone": "v0.3",
+      "title": "构建可交互的分支树",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A09",
+        "B08",
+        "C01"
+      ],
+      "deliverable": "节点视图、路径面包屑、改动摘要、继续设计入口",
+      "scope": "展示初始候选、原子或片段编辑、淘汰、提名与用户分叉。选择节点可定位轨迹，复制配置并预览与父运行的差异。",
+      "acceptance": "能从任一子运行回到其父候选和准确帧。无真实分支记录时不推断关系。大树按需加载。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C04",
+      "milestone": "v0.3",
+      "title": "打通选择、续写和回访",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "C02",
+        "C03"
+      ],
+      "deliverable": "分支草稿到子任务的完整流程",
+      "scope": "将检查器中的继续设计与真实能力、输入校验、草稿和进度衔接。区分仅变更选择策略、重用历史状态和全新运行。",
+      "acceptance": "同起点创建两条分支，取消一条不影响另一条。刷新后保留来源、运行模式和差异说明。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C05",
+      "milestone": "v0.3",
+      "title": "实现跨实验与版本对照",
+      "owner": "API",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A05",
+        "B10"
+      ],
+      "deliverable": "比较请求、可比性检查、统计与导出",
+      "scope": "按受体、输入摘要、预算、筛选条件、标准化版本、评估器及随机种子核对。分开报告全局和口袋内覆盖、缺失、交集、各自独有母体、原生和重对接结果与成本。",
+      "acceptance": "合并 A03 两个子集得到 U=3。相同序号不被自动视作相同起点。预算、评价或输入不匹配时标明差异并禁用无依据的配对结论。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C06",
+      "milestone": "v0.3",
+      "title": "展示版本差异与来源追踪",
+      "owner": "UI",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "A10",
+        "C03",
+        "C05"
+      ],
+      "deliverable": "并排比较页、可比性提示与明细下钻",
+      "scope": "默认展示关键差异，按需展开姿势、化学身份、结构编辑、模型版本、预算和计时详情。支持从统计项返回原始候选、真实轨迹与回执。",
+      "acceptance": "选择相同母体和不同母体分别验证比较结果。每项差异都能定位到对应来源，不可比项保留说明。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C07",
+      "milestone": "v0.3",
+      "title": "加强可用性与长任务表现",
+      "owner": "UI",
+      "priority": "P1",
+      "status": "todo",
+      "depends_on": [
+        "C04",
+        "C06"
+      ],
+      "deliverable": "性能基线、无障碍检查、长列表与轨迹加载策略",
+      "scope": "候选列表虚拟化，按需请求帧与二维结构，释放不再使用的 GPU 资源。完善键盘操作、颜色替代标记、窄屏布局和减少动态效果模式。",
+      "acceptance": "使用 1,000 条合成候选和 10,000 条事件验证分页与按需加载。重复切换不累积查看器或事件订阅，记录测试硬件及耗时。",
+      "blocker": null,
+      "evidence": []
+    },
+    {
+      "id": "C08",
+      "milestone": "v0.3",
+      "title": "验收交互式设计工作台",
+      "owner": "QA",
+      "priority": "P0",
+      "status": "todo",
+      "depends_on": [
+        "C07",
+        "B11"
+      ],
+      "deliverable": "回归矩阵、上手指南、版本兼容清单与发布检查表",
+      "scope": "验证从历史候选到分支、真实续写、对照和导出。检查归档兼容、无模型降级、私有资产隔离与升级前备份恢复。",
+      "acceptance": "通过本版两项发布门槛。迁移失败后能够恢复旧索引，原始结构未改变。指南明确可用能力及尚未验证的版本。",
+      "blocker": null,
+      "evidence": []
+    }
+  ]
+}

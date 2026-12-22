@@ -1,0 +1,40 @@
+# Run with jq -e -f tools/check-plan.jq todo.json
+def ensure(ok; message): if ok then . else error(message) end;
+def present: type == "string" and test("\\S");
+def unique_ids: map(.id) | length == (unique | length);
+def ordered($done):
+  if length == 0 then $done
+  else
+    [ .[] | select((.depends_on - $done | length) == 0) | .id ] as $next
+    | if ($next|length) == 0 then error("循环依赖或受影响的任务 " + (map(.id) | join(", ")))
+      else map(select(.id as $id | $next | index($id) == null)) | ordered($done + $next)
+      end
+  end;
+. as $plan
+| ensure(.architecture.backend.language == "Rust"; "后端语言应为 Rust")
+| ensure(.milestones | type == "array" and length > 0 and unique_ids; "里程碑为空或编号重复")
+| ensure(.tasks | type == "array" and length > 0 and unique_ids; "任务为空或编号重复")
+| [.milestones[].id] as $versions
+| [.tasks[].id] as $ids
+| [.tasks[] | select(.status == "done") | .id] as $done
+| [ .tasks[]
+    | . as $t
+    | ensure(all([.id,.title,.scope,.deliverable,.acceptance,.milestone,.owner,.priority,.status][]; present); "任务字段不全 \(.id)")
+    | ensure(($versions | index($t.milestone)) != null; "里程碑不存在 \(.id)")
+    | ensure($plan.workflow.teams[$t.owner] and $plan.workflow.priorities[$t.priority]; "负责人或优先级错误 \(.id)")
+    | ensure(($plan.workflow.statuses | index($t.status)) != null; "状态错误 \(.id)")
+    | ensure(.depends_on | type == "array" and length == (unique | length) and (. - $ids == []); "重复或未知依赖 \(.id)")
+    | ensure(all($plan.tasks[]; .id as $p | ($t.depends_on|index($p)) == null or
+             (.milestone as $v | ($versions|index($v)) <= ($versions|index($t.milestone)))); "依赖了后续版本 \(.id)")
+    | ensure(.evidence | type == "array" and all(.[];present); "证据格式错误 \(.id)")
+    | ensure(.status != "done" or ((.evidence|length)>0 and .depends_on - $done == []); "完成证据或前置任务缺失 \(.id)")
+    | ensure(if .status == "blocked" then (.blocker|present) else .blocker == null end; "阻塞信息不符 \(.id)")
+  ] as $tasks
+| ($tasks | ordered([])) as $order
+| [ .milestones[] | .id as $v
+    | ensure((.id|present) and (.goal|present) and (.estimate|present) and (.release_gate|type=="array" and length>0 and all(.[];present)); "验收条件不全 \(.id)")
+    | {version:$v, tasks:([$tasks[]|select(.milestone==$v)]|length)}
+    | ensure(.tasks>0; "空里程碑 \(.version)")
+  ] as $counts
+| {project, milestones:$counts, total:($order|length), done:($done|length),
+   ready:[$tasks[] | select(.status=="todo" and .depends_on - $done == [])|.id]}
